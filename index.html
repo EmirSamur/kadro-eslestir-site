@@ -188,6 +188,8 @@ article.ilan { background: var(--surface); border: 1px solid var(--line); border
 .kurum { font-weight: 700; color: var(--ink); }
 .ilan h4 { font: 700 20px/1.25 var(--f-display); margin: 0; text-wrap: balance; letter-spacing: -.01em; padding-right: 110px; }
 .etiket { font: 600 11.5px/1 var(--f-body); padding: 5px 9px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted); white-space: nowrap; }
+.etiket.dogru { color: var(--ok); border-color: rgba(147,207,162,.4); }
+.etiket.oto { color: var(--warn); border-color: rgba(226,180,110,.4); }
 .zaman.acik { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
 .zaman.yakinda { border-color: var(--accent); color: var(--accent); }
 .zaman.kapandi { text-decoration: line-through; }
@@ -337,6 +339,7 @@ footer.alt p { margin: 0; max-width: 62ch; }
     <nav class="nav-linkler" aria-label="Sayfa içi">
       <a href="#nasil">Nasıl çalışır</a>
       <a href="#arac">Kadronu bul</a>
+      <a href="tercih.html">Merkezi atama</a>
       <a href="#hatirlatma">Hatırlatma</a>
       <a href="#sss">SSS</a>
     </nav>
@@ -1962,8 +1965,10 @@ var KamuEslestir = (() => {
       "kesinlik",
       "siralama",
       "genelNotlar",
+      "dogrulama",
       "kadrolar"
     ], "\u0130lan", hatalar);
+    if (x.dogrulama !== void 0 && x.dogrulama !== "elle" && x.dogrulama !== "otomatik") hatalar.push("Do\u011Frulama 'elle' ya da 'otomatik' olmal\u0131");
     if (typeof x.id !== "string" || x.id.length < 3 || x.id.length > 80 || !ID_DESENI.test(x.id))
       hatalar.push("Kimlik (id) 3\u201380 karakter, k\xFC\xE7\xFCk harf, rakam ve tire olmal\u0131 (\xF6rn. msb-astsubay-2027)");
     if (!metinMi(x.kurum)) hatalar.push("Kurum bo\u015F olamaz");
@@ -2284,6 +2289,14 @@ var KamuEslestir = (() => {
       "</ul></details></div></div>";
   }
 
+  // Panelden gelen ilanların şartları ya yönetici tarafından tek tek onaylandı ya da yapay zekâyla okunup
+  // her şartın ilan metninde aynen geçtiği doğrulandı. Kullanıcı farkı görsün.
+  function dogrulamaEtiketi(ilan) {
+    if (ilan.dogrulama === "otomatik") return '<span class="etiket oto" title="Şartlar ilan metninden otomatik okundu; her şartın metinde aynen geçtiği kontrol edildi. Başvurmadan önce resmi metni oku.">Otomatik okundu</span>';
+    if (ilan.dogrulama === "elle") return '<span class="etiket dogru" title="Şartlar ilan metniyle tek tek karşılaştırılıp onaylandı.">✓ Doğrulandı</span>';
+    return "";
+  }
+
   function ilanHTML(s) {
     const acik = s.kadrolar.filter((k) => k.durum !== "uygun_degil");
     const kapali = s.kadrolar.filter((k) => k.durum === "uygun_degil");
@@ -2291,7 +2304,7 @@ var KamuEslestir = (() => {
     const kayitli = takip.has(s.ilan.id);
     return '<article class="ilan"><div class="ilan-bas">' +
       '<button type="button" class="kaydet" data-kaydet="' + esc(s.ilan.id) + '" aria-pressed="' + kayitli + '">' + (kayitli ? "★ Takipte" : "☆ Kaydet") + "</button>" +
-      '<div class="ilan-ust"><span class="kurum">' + esc(s.ilan.kurum) + "</span>" + zamanEtiketi(s) + '<span class="etiket">' + KESINLIK[s.ilan.kesinlik] + "</span></div>" +
+      '<div class="ilan-ust"><span class="kurum">' + esc(s.ilan.kurum) + "</span>" + zamanEtiketi(s) + '<span class="etiket">' + KESINLIK[s.ilan.kesinlik] + "</span>" + dogrulamaEtiketi(s.ilan) + "</div>" +
       "<h4>" + esc(s.ilan.baslik) + "</h4>" +
       (s.ilan.genelNotlar && s.ilan.genelNotlar.length ? '<ul class="genel">' + s.ilan.genelNotlar.map((n) => "<li>" + esc(n) + "</li>").join("") + "</ul>" : "") +
       "</div>" +

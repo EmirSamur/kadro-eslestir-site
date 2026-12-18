@@ -523,8 +523,10 @@ var KadroyaYonetim = (() => {
       "kesinlik",
       "siralama",
       "genelNotlar",
+      "dogrulama",
       "kadrolar"
     ], "\u0130lan", hatalar);
+    if (x.dogrulama !== void 0 && x.dogrulama !== "elle" && x.dogrulama !== "otomatik") hatalar.push("Do\u011Frulama 'elle' ya da 'otomatik' olmal\u0131");
     if (typeof x.id !== "string" || x.id.length < 3 || x.id.length > 80 || !ID_DESENI.test(x.id))
       hatalar.push("Kimlik (id) 3\u201380 karakter, k\xFC\xE7\xFCk harf, rakam ve tire olmal\u0131 (\xF6rn. msb-astsubay-2027)");
     if (!metinMi(x.kurum)) hatalar.push("Kurum bo\u015F olamaz");
@@ -1738,10 +1740,12 @@ var KadroyaYonetim = (() => {
         h("div", {}, h("div", { class: "baslik" }, r.veri.baslik || r.id),
           h("div", { class: "meta" }, h("span", { class: "cip " + (r.yayinda ? "yayinda" : "taslak") }, r.yayinda ? "YAYINDA" : "TASLAK"),
             hatali && h("span", { class: "cip hata" }, "HATALI · SİTEDE GÖRÜNMEZ"),
+            r.veri.dogrulama === "otomatik" && h("span", { class: "cip taslak", title: "Yapay zekâ okudu, her şartın dayanağı metinde aynen geçiyor. Düzenle'den şartları onaylarsan Doğrulandı olur." }, "OTOMATİK"),
+            r.veri.dogrulama === "elle" && h("span", { class: "cip yayinda" }, "DOĞRULANDI"),
             h("span", {}, r.veri.kurum || ""), r.veri.sonBasvuru && h("span", {}, "Son başvuru " + tarihTR(r.veri.sonBasvuru)),
             h("span", {}, "Güncellendi " + tarihTR(r.guncellendi)), ILANLAR.some((i) => i.id === r.id) && h("span", {}, "koddakinin yerine geçiyor"))),
         h("div", { class: "eylem" },
-          h("button", { class: "btn kucuk", onclick: () => editorAc(klon(r.veri), { kayitli: r }) }, "Düzenle"),
+          h("button", { class: "btn kucuk", onclick: (e) => kayitliAc(r, e.currentTarget) }, r.veri.dogrulama === "otomatik" ? "Gözden geçir" : "Düzenle"),
           h("button", { class: "btn kucuk", onclick: () => yayinDegistir(r, !r.yayinda) }, r.yayinda ? "Yayından kaldır" : "Yayımla"),
           !r.yayinda && h("button", { class: "btn kucuk tehlike", onclick: (e) => taslakSil(r, e.currentTarget) }, "Sil")));
     }) : [h("div", { class: "bos" }, "Henüz panelden ilan girilmedi.")]));
@@ -1751,6 +1755,25 @@ var KadroyaYonetim = (() => {
         i.sonBasvuru && h("span", {}, "Son başvuru " + tarihTR(i.sonBasvuru)), dbIdler.has(i.id) && h("span", { class: "cip taslak" }, "PANEL SÜRÜMÜ VAR"))),
       h("div", { class: "eylem" }, !dbIdler.has(i.id) && h("button", { class: "btn kucuk", onclick: () => editorAc(klon(i), { yeni: true, koddan: true }) }, "Panelde düzenle")))));
   }
+  // Otomatik yayımlanan ilan açılınca adaydaki taslak (dayanak cümleleriyle) ve ilan metni de yüklenir;
+  // yönetici şartları onaylayıp kaydedince ilan "Doğrulandı" olur.
+  async function kayitliAc(r, btn) {
+    if (r.veri.dogrulama !== "otomatik") { editorAc(klon(r.veri), { kayitli: r }); return; }
+    if (btn) btn.disabled = true;
+    const { data } = await db.from("aday_ilanlar").select("metin, taslak, ipuclari").eq("ilan_id", r.id).limit(1);
+    if (btn) btn.disabled = false;
+    const a = data && data[0];
+    const t = klon(a && a.taslak && a.taslak.id === r.id ? a.taslak : r.veri);
+    // Yayındaki sürümde sonradan yapılmış değişiklikler varsa onlar esas alınır, dayanaklar taslaktan eklenir.
+    const veri = klon(r.veri);
+    if (t._kanitlar) veri._kanitlar = t._kanitlar;
+    (veri.kadrolar || []).forEach((k, ki) => (k.kurallar || []).forEach((kr, ri) => {
+      const eski = t.kadrolar && t.kadrolar[ki] && t.kadrolar[ki].kurallar && t.kadrolar[ki].kurallar[ri];
+      if (eski && eski.tip === kr.tip && eski._kanit) kr._kanit = eski._kanit;
+    }));
+    editorAc(veri, { kayitli: r, yz: true, metin: (a && a.metin) || "", ipuclari: (a && a.ipuclari) || {} });
+  }
+
   async function yayinDegistir(r, yayinda) {
     if (yayinda && ilanDogrula(r.veri).hatalar.length) { durum("İlanda hata var; önce düzenleyip düzelt."); return; }
     const { error } = await db.from("ilanlar").update({ yayinda }).eq("id", r.id);
@@ -1797,7 +1820,10 @@ var KadroyaYonetim = (() => {
     kimlikElle = !baglam.yeni || !!baglam.koddan;
     $("editorBaslik").textContent = baglam.kayitli ? "İlanı düzenle" : baglam.koddan ? "Koddaki ilanı panelde düzenle" : "Yeni ilan";
     const ab = $("adayBilgi");
-    if (baglam.aday) {
+    if (!baglam.aday && baglam.yz) {
+      ab.hidden = false;
+      ab.replaceChildren(h("b", {}, "Otomatik yayımlanmış ilan. "), "Her şartı altındaki ilan cümlesiyle karşılaştırıp \"Doğru\" kutusunu işaretle; hepsini onaylayıp kaydedince ilan sitede \"Doğrulandı\" görünür.");
+    } else if (baglam.aday) {
       ab.hidden = false;
       ab.replaceChildren("Aday: ", h("a", { href: baglam.aday.url, target: "_blank", rel: "noopener noreferrer" }, baglam.aday.baslik), " · ", baglam.aday.kaynak, ". ",
         baglam.yz ? h("b", {}, "Yapay zekâ taslağı. Her şartı altındaki ilan cümlesiyle karşılaştır, doğruysa \"Doğru\" kutusunu işaretle; hepsi işaretlenince yayımlayabilirsin.")
@@ -2042,6 +2068,9 @@ var KadroyaYonetim = (() => {
   async function kaydet(yayinla) {
     const m = $("kaydetMesaj"); m.hidden = false; m.classList.remove("hata");
     const veri = temizle(taslak);
+    // Yönetici şartları tek tek onayladıysa (ya da elle girdiyse) ilan "Doğrulandı" olur.
+    const kurallar = (taslak.kadrolar || []).flatMap((k) => (k && Array.isArray(k.kurallar) ? k.kurallar : []));
+    veri.dogrulama = baglam.yz && kurallar.some((x) => !x._onay) ? "otomatik" : "elle";
     const r = ilanDogrula(veri);
     if (yayinla && r.hatalar.length) { m.textContent = "Yayımlamadan önce hataları düzelt."; m.classList.add("hata"); return; }
     if (!baglam.kayitli) {
